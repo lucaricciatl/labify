@@ -1098,10 +1098,10 @@ export default function Experiments() {
                     ) : (
                       <div style={{ fontSize: 9, color: "#999", marginBottom: 4 }}>Actual result: —</div>
                     )}
-                    <div className="handwriting-lines" />
                     {step.deviationNotes && (
                       <div style={{ fontSize: 9, marginBottom: 4, color: "#C62828" }}><span style={{ fontWeight: 700 }}>Deviation / Notes:</span> {step.deviationNotes}</div>
                     )}
+                    <div className="handwriting-lines" />
                     {step.actualImage && !(step.actualImages ?? []).includes(step.actualImage) && <img src={step.actualImage} alt="actual" style={{ maxWidth: 260, maxHeight: 180, borderRadius: 6, border: "1px solid #E0E0E0", marginTop: 4 }} />}
                     {(step.actualImages ?? []).map((img, imgIdx) => (
                       <img key={imgIdx} src={img} alt={`actual-${imgIdx}`} style={{ maxWidth: 260, maxHeight: 180, borderRadius: 6, border: "1px solid #E0E0E0", marginTop: 4 }} />
