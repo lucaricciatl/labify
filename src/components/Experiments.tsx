@@ -643,7 +643,6 @@ export default function Experiments() {
                                             {step.actualResult && <p>{step.actualResult}</p>}
                                             {step.deviationNotes && (
                                               <div className="step-deviation">
-                                                <span className="deviation-icon">⚠️</span>
                                                 <span>{step.deviationNotes}</span>
                                               </div>
                                             )}
@@ -831,7 +830,7 @@ export default function Experiments() {
                         <div style={{ fontSize: 11, color: "#546E7A", marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{step.actualResult}</div>
                       )}
                       {step.deviationNotes && (
-                        <div style={{ fontSize: 11, color: "#C62828", marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>⚠ {step.deviationNotes}</div>
+                        <div style={{ fontSize: 11, color: "#212121", marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{step.deviationNotes}</div>
                       )}
                     </div>
                     <button
@@ -1099,7 +1098,7 @@ export default function Experiments() {
                       <div style={{ fontSize: 9, color: "#999", marginBottom: 4 }}>Actual result: —</div>
                     )}
                     {step.deviationNotes && (
-                      <div style={{ fontSize: 9, marginBottom: 4, color: "#C62828" }}><span style={{ fontWeight: 700 }}>Deviation / Notes:</span> {step.deviationNotes}</div>
+                      <div style={{ fontSize: 9, marginBottom: 4, color: "#212121" }}><span style={{ fontWeight: 700 }}>Deviation / Notes:</span> {step.deviationNotes}</div>
                     )}
                     <div className="handwriting-lines" />
                     {step.actualImage && !(step.actualImages ?? []).includes(step.actualImage) && <img src={step.actualImage} alt="actual" style={{ maxWidth: 260, maxHeight: 180, borderRadius: 6, border: "1px solid #E0E0E0", marginTop: 4 }} />}
@@ -1222,7 +1221,6 @@ export default function Experiments() {
                             {step.actualResult && <p>{step.actualResult}</p>}
                             {step.deviationNotes && (
                               <div className="step-deviation">
-                                <span className="deviation-icon">⚠️</span>
                                 <span>{step.deviationNotes}</span>
                               </div>
                             )}
