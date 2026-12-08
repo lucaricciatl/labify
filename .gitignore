@@ -34,3 +34,8 @@ coverage
 # Temporary files
 *.tmp
 *.temp
+
+# Local SQLite database (live app data, contains user accounts)
+data/*.db
+data/*.db-*
+data/*.bak-*
