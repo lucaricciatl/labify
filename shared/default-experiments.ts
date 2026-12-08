@@ -1,0 +1,123 @@
+// First-run sample experiments. Used by the client as its empty-state seed and
+// by the server to populate an existing database that predates the seed.
+export const defaultExperiments = [
+  {
+    id: "EXP-20250530-01",
+    name: "Cell Culture Protocol",
+    designId: "",
+    steps: [],
+    materials: [
+      { materialCode: "M-001", quantityNeeded: 2, unit: "mL" },
+      { materialCode: "M-002", quantityNeeded: 10, unit: "unit" },
+    ],
+    instruments: [
+      { instrumentCode: "I-001", quantityNeeded: 1 },
+    ],
+    startingDate: "2025-05-01",
+    endingDate: "2025-05-04",
+    docLinks: [
+      { id: "dl1", label: "Cell Culture SOP", url: "https://www.sigmaaldrich.com/cell-culture-sop" },
+      { id: "dl2", label: "Media Prep Guide", url: "https://www.thermofisher.com/media-prep" },
+    ],
+  },
+  {
+    id: "EXP-20250530-02",
+    name: "Protein Extraction",
+    designId: "",
+    steps: [],
+    materials: [{ materialCode: "M-001", quantityNeeded: 5, unit: "mL" }],
+    instruments: [
+      { instrumentCode: "I-002", quantityNeeded: 1 },
+    ],
+    startingDate: "2025-05-10",
+    endingDate: "2025-05-10",
+    docLinks: [
+      { id: "dl3", label: "RIPA Buffer Protocol", url: "https://www.sigmaaldrich.com/ripa-protocol" },
+    ],
+  },
+  {
+    id: "EXP-20250630-01",
+    name: "Ti3AlC2 MAX Phase Synthesis",
+    designId: "",
+    steps: [],
+    materials: [
+      { materialCode: "M-004", quantityNeeded: 2, unit: "g" },
+      { materialCode: "M-005", quantityNeeded: 1, unit: "g" },
+      { materialCode: "M-006", quantityNeeded: 1, unit: "g" },
+      { materialCode: "M-018", quantityNeeded: 1, unit: "L" },
+    ],
+    instruments: [
+      { instrumentCode: "I-003", quantityNeeded: 1 },
+    ],
+    startingDate: "2025-06-01",
+    endingDate: "2025-06-02",
+    docLinks: [
+      { id: "dl-max-1", label: "Paper: High-Speed Ionic Synaptic Memory", url: "https://onlinelibrary.wiley.com/doi/10.1002/adfm.202109970" },
+      { id: "dl-max-2", label: "MILD Method Protocol (Alhabeb et al.)", url: "https://pubs.acs.org/doi/10.1021/acs.chemmater.7b02847" },
+    ],
+  },
+  {
+    id: "EXP-20250630-02",
+    name: "Ti3C2Tx MXene Etching & Delamination",
+    designId: "",
+    steps: [],
+    materials: [
+      { materialCode: "M-022", quantityNeeded: 1, unit: "g" },
+      { materialCode: "258148", quantityNeeded: 20, unit: "mL" },
+      { materialCode: "M-007", quantityNeeded: 1.6, unit: "g" },
+      { materialCode: "M-017", quantityNeeded: 500, unit: "mL" },
+      { materialCode: "M-018", quantityNeeded: 1, unit: "L" },
+    ],
+    instruments: [
+      { instrumentCode: "I-004", quantityNeeded: 1 },
+      { instrumentCode: "I-002", quantityNeeded: 1 },
+    ],
+    startingDate: "2025-06-03",
+    endingDate: "2025-06-05",
+    docLinks: [
+      { id: "dl-mxene-1", label: "Paper: High-Speed Ionic Synaptic Memory", url: "https://onlinelibrary.wiley.com/doi/10.1002/adfm.202109970" },
+      { id: "dl-mxene-2", label: "MILD Method Protocol (Alhabeb et al.)", url: "https://pubs.acs.org/doi/10.1021/acs.chemmater.7b02847" },
+    ],
+  },
+  {
+    id: "EXP-20250630-03",
+    name: "MXene-ECRAM Synaptic Memory Device Fabrication",
+    designId: "",
+    steps: [],
+    materials: [
+      { materialCode: "M-021", quantityNeeded: 50, unit: "mL" },
+      { materialCode: "M-010", quantityNeeded: 0.5, unit: "g" },
+      { materialCode: "M-011", quantityNeeded: 0.5, unit: "g" },
+      { materialCode: "M-012", quantityNeeded: 0.5, unit: "g" },
+      { materialCode: "M-015", quantityNeeded: 1, unit: "g" },
+      { materialCode: "M-016", quantityNeeded: 3, unit: "mL" },
+      { materialCode: "M-013", quantityNeeded: 1, unit: "g" },
+      { materialCode: "M-014", quantityNeeded: 10, unit: "mL" },
+      { materialCode: "M-008", quantityNeeded: 50, unit: "mL" },
+      { materialCode: "M-001", quantityNeeded: 50, unit: "mL" },
+      { materialCode: "M-009", quantityNeeded: 50, unit: "mL" },
+      { materialCode: "M-017", quantityNeeded: 100, unit: "mL" },
+      { materialCode: "M-019", quantityNeeded: 2, unit: "unit" },
+      { materialCode: "M-020", quantityNeeded: 1, unit: "unit" },
+    ],
+    instruments: [
+      { instrumentCode: "I-014", quantityNeeded: 1 },
+      { instrumentCode: "I-013", quantityNeeded: 1 },
+      { instrumentCode: "I-005", quantityNeeded: 1 },
+      { instrumentCode: "I-006", quantityNeeded: 1 },
+      { instrumentCode: "I-007", quantityNeeded: 1 },
+      { instrumentCode: "I-008", quantityNeeded: 1 },
+      { instrumentCode: "I-009", quantityNeeded: 1 },
+      { instrumentCode: "I-010", quantityNeeded: 1 },
+      { instrumentCode: "I-011", quantityNeeded: 2 },
+      { instrumentCode: "I-012", quantityNeeded: 1 },
+      { instrumentCode: "I-015", quantityNeeded: 1 },
+    ],
+    startingDate: "2025-06-10",
+    endingDate: "2025-06-20",
+    docLinks: [
+      { id: "dl-ecram-1", label: "Paper: High-Speed Ionic Synaptic Memory", url: "https://onlinelibrary.wiley.com/doi/10.1002/adfm.202109970" },
+      { id: "dl-ecram-2", label: "LbL Self-Assembly Protocol", url: "https://www.nature.com/articles/s41467-019-10355-8" },
+    ],
+  },
+];

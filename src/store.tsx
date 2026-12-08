@@ -3,9 +3,10 @@ import type { Supplier, Material, Instrument, Experiment, Order, InventoryItem, 
 import { db } from "./db";
 import { markDirty, onSyncChange, restoreFromCloud } from "./sync";
 import type { SyncStatus } from "./sync";
-import { pullFromApi, checkApiAvailable } from "./api-sync";
+import { pullFromApi, checkApiAvailable, pushMissingRecords } from "./api-sync";
 import * as api from "./api-helper";
 import { startPolling } from "./poll";
+import { defaultExperiments } from "../shared/default-experiments";
 
 export interface AppState {
   suppliers: Supplier[];
@@ -77,127 +78,7 @@ const defaultState: AppState = {
     { code: "I-014", name: "O2 Plasma Cleaner (Optrel GBR, Multi-stop)", supplierId: "S3", link: "https://vwr.com/plasma-cleaner", price: 12000.0, quantity: 1, image: "/assets/tools/14_O2_Plasma_Cleaner__Optrel_GBR__Multi-sto.png" },
     { code: "I-015", name: "Vacuum Probe Station (LTMP-4, MMR Technologies)", supplierId: "S3", link: "https://vwr.com/probe-station", price: 85000.0, quantity: 1, image: "/assets/tools/15_Vacuum_Probe_Station__LTMP-4__MMR_Techno.png" },
   ],
-  experiments: [
-    {
-      id: "EXP-20250530-01",
-      name: "Cell Culture Protocol",
-      designId: "",
-      steps: [],
-      materials: [
-        { materialCode: "M-001", quantityNeeded: 2, unit: "mL" },
-        { materialCode: "M-002", quantityNeeded: 10, unit: "unit" },
-      ],
-      instruments: [
-        { instrumentCode: "I-001", quantityNeeded: 1 },
-      ],
-      startingDate: "2025-05-01",
-      endingDate: "2025-05-04",
-      docLinks: [
-        { id: "dl1", label: "Cell Culture SOP", url: "https://www.sigmaaldrich.com/cell-culture-sop" },
-        { id: "dl2", label: "Media Prep Guide", url: "https://www.thermofisher.com/media-prep" },
-      ],
-    },
-    {
-      id: "EXP-20250530-02",
-      name: "Protein Extraction",
-      designId: "",
-      steps: [],
-      materials: [{ materialCode: "M-001", quantityNeeded: 5, unit: "mL" }],
-      instruments: [
-        { instrumentCode: "I-002", quantityNeeded: 1 },
-      ],
-      startingDate: "2025-05-10",
-      endingDate: "2025-05-10",
-      docLinks: [
-        { id: "dl3", label: "RIPA Buffer Protocol", url: "https://www.sigmaaldrich.com/ripa-protocol" },
-      ],
-    },
-    {
-      id: "EXP-20250630-01",
-      name: "Ti3AlC2 MAX Phase Synthesis",
-      designId: "",
-      steps: [],
-      materials: [
-        { materialCode: "M-004", quantityNeeded: 2, unit: "g" },
-        { materialCode: "M-005", quantityNeeded: 1, unit: "g" },
-        { materialCode: "M-006", quantityNeeded: 1, unit: "g" },
-        { materialCode: "M-018", quantityNeeded: 1, unit: "L" },
-      ],
-      instruments: [
-        { instrumentCode: "I-003", quantityNeeded: 1 },
-      ],
-      startingDate: "2025-06-01",
-      endingDate: "2025-06-02",
-      docLinks: [
-        { id: "dl-max-1", label: "Paper: High-Speed Ionic Synaptic Memory", url: "https://onlinelibrary.wiley.com/doi/10.1002/adfm.202109970" },
-        { id: "dl-max-2", label: "MILD Method Protocol (Alhabeb et al.)", url: "https://pubs.acs.org/doi/10.1021/acs.chemmater.7b02847" },
-      ],
-    },
-    {
-      id: "EXP-20250630-02",
-      name: "Ti3C2Tx MXene Etching & Delamination",
-      designId: "",
-      steps: [],
-      materials: [
-        { materialCode: "M-022", quantityNeeded: 1, unit: "g" },
-        { materialCode: "258148", quantityNeeded: 20, unit: "mL" },
-        { materialCode: "M-007", quantityNeeded: 1.6, unit: "g" },
-        { materialCode: "M-017", quantityNeeded: 500, unit: "mL" },
-        { materialCode: "M-018", quantityNeeded: 1, unit: "L" },
-      ],
-      instruments: [
-        { instrumentCode: "I-004", quantityNeeded: 1 },
-        { instrumentCode: "I-002", quantityNeeded: 1 },
-      ],
-      startingDate: "2025-06-03",
-      endingDate: "2025-06-05",
-      docLinks: [
-        { id: "dl-mxene-1", label: "Paper: High-Speed Ionic Synaptic Memory", url: "https://onlinelibrary.wiley.com/doi/10.1002/adfm.202109970" },
-        { id: "dl-mxene-2", label: "MILD Method Protocol (Alhabeb et al.)", url: "https://pubs.acs.org/doi/10.1021/acs.chemmater.7b02847" },
-      ],
-    },
-    {
-      id: "EXP-20250630-03",
-      name: "MXene-ECRAM Synaptic Memory Device Fabrication",
-      designId: "",
-      steps: [],
-      materials: [
-        { materialCode: "M-021", quantityNeeded: 50, unit: "mL" },
-        { materialCode: "M-010", quantityNeeded: 0.5, unit: "g" },
-        { materialCode: "M-011", quantityNeeded: 0.5, unit: "g" },
-        { materialCode: "M-012", quantityNeeded: 0.5, unit: "g" },
-        { materialCode: "M-015", quantityNeeded: 1, unit: "g" },
-        { materialCode: "M-016", quantityNeeded: 3, unit: "mL" },
-        { materialCode: "M-013", quantityNeeded: 1, unit: "g" },
-        { materialCode: "M-014", quantityNeeded: 10, unit: "mL" },
-        { materialCode: "M-008", quantityNeeded: 50, unit: "mL" },
-        { materialCode: "M-001", quantityNeeded: 50, unit: "mL" },
-        { materialCode: "M-009", quantityNeeded: 50, unit: "mL" },
-        { materialCode: "M-017", quantityNeeded: 100, unit: "mL" },
-        { materialCode: "M-019", quantityNeeded: 2, unit: "unit" },
-        { materialCode: "M-020", quantityNeeded: 1, unit: "unit" },
-      ],
-      instruments: [
-        { instrumentCode: "I-014", quantityNeeded: 1 },
-        { instrumentCode: "I-013", quantityNeeded: 1 },
-        { instrumentCode: "I-005", quantityNeeded: 1 },
-        { instrumentCode: "I-006", quantityNeeded: 1 },
-        { instrumentCode: "I-007", quantityNeeded: 1 },
-        { instrumentCode: "I-008", quantityNeeded: 1 },
-        { instrumentCode: "I-009", quantityNeeded: 1 },
-        { instrumentCode: "I-010", quantityNeeded: 1 },
-        { instrumentCode: "I-011", quantityNeeded: 2 },
-        { instrumentCode: "I-012", quantityNeeded: 1 },
-        { instrumentCode: "I-015", quantityNeeded: 1 },
-      ],
-      startingDate: "2025-06-10",
-      endingDate: "2025-06-20",
-      docLinks: [
-        { id: "dl-ecram-1", label: "Paper: High-Speed Ionic Synaptic Memory", url: "https://onlinelibrary.wiley.com/doi/10.1002/adfm.202109970" },
-        { id: "dl-ecram-2", label: "LbL Self-Assembly Protocol", url: "https://www.nature.com/articles/s41467-019-10355-8" },
-      ],
-    },
-  ],
+  experiments: defaultExperiments,
   orders: [
     { id: "O1", materialCode: "M-001", supplierId: "S1", quantity: 50, unitPrice: 42.50, batch: "B2025-A", orderedDate: "2025-05-15" },
     { id: "O2", materialCode: "M-002", supplierId: "S2", quantity: 200, unitPrice: 11.00, batch: "B2025-B", orderedDate: "2025-05-16" },
@@ -290,6 +171,7 @@ const StoreContext = createContext<{
   refresh: () => Promise<void>;
   syncStatus: SyncStatus;
   pullNow: () => Promise<void>;
+  pushLocalData: () => Promise<{ pushed: number; message: string }>;
 } | null>(null);
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
@@ -313,24 +195,42 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const pullFromServer = useCallback(async () => {
     try {
       const available = await checkApiAvailable();
-      if (!available) return false;
+      if (!available) return null;
       const result = await pullFromApi();
       if (result.ok && result.data) {
         const d = result.data;
-        await Promise.all(d.suppliers.map((s) => db.putSupplier(s as Supplier)));
-        await Promise.all(d.materials.map((m) => db.putMaterial(m as Material)));
-        await Promise.all(d.instruments.map((i) => db.putInstrument(i as Instrument)));
-        await Promise.all(d.experiments.map((e) => db.putExperiment(e as Experiment)));
-        await Promise.all(d.experimentDesigns.map((ed) => db.putExperimentDesign(ed as ExperimentDesign)));
-        await Promise.all(d.orders.map((o) => db.putOrder(o as Order)));
-        await Promise.all(d.inventory.map((inv) => db.putInventoryItem(inv as InventoryItem)));
+        const stores = await Promise.allSettled([
+          ...d.suppliers.map((s) => db.putSupplier(s as Supplier)),
+          ...d.materials.map((m) => db.putMaterial(m as Material)),
+          ...d.instruments.map((i) => db.putInstrument(i as Instrument)),
+          ...d.experiments.map((e) => db.putExperiment(e as Experiment)),
+          ...d.experimentDesigns.map((ed) => db.putExperimentDesign(ed as ExperimentDesign)),
+          ...d.orders.map((o) => db.putOrder(o as Order)),
+          ...d.inventory.map((inv) => db.putInventoryItem(inv as InventoryItem)),
+        ]);
+        const failed = stores.filter((s) => s.status === "rejected").length;
+        if (failed > 0) console.warn(`[API Sync] ${failed} record(s) could not be stored locally and were skipped.`);
+        if (d.deletions?.length) {
+          await Promise.allSettled(d.deletions.map(({ entity, id }) => {
+            switch (entity) {
+              case "experiments": return db.deleteExperiment(id);
+              case "experiment_designs": return db.deleteExperimentDesign(id);
+              case "materials": return db.deleteMaterial(id);
+              case "instruments": return db.deleteInstrument(id);
+              case "suppliers": return db.deleteSupplier(id);
+              case "orders": return db.deleteOrder(id);
+              case "inventory": return db.deleteInventoryItem(id);
+              default: return Promise.resolve();
+            }
+          }));
+        }
         console.log("[API Sync] Pulled from server:", result.message);
-        return true;
+        return d;
       }
     } catch (e) {
       console.warn("[API Sync] Pull failed:", e);
     }
-    return false;
+    return null;
   }, []);
 
   const load = useCallback(async () => {
@@ -346,7 +246,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }
 
       // Always pull from API server on load to sync latest data
-      await pullFromServer();
+      const serverSnapshot = await pullFromServer();
 
       const [suppliers, materials, instruments, experiments, experimentDesigns, orders, inventory] = await Promise.all([
         db.getAllSuppliers(),
@@ -357,6 +257,25 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         db.getAllOrders(),
         db.getAllInventory(),
       ]);
+
+      // Upload records that only exist in this browser (offline-first rescue).
+      // Runs once per browser so a deliberately removed record is not resurrected
+      // forever; the Settings button can be used to force another pass.
+      const BACKFILL_KEY = "labify-server-backfill-v1";
+      if (serverSnapshot && !localStorage.getItem(BACKFILL_KEY)) {
+        const backfill = await pushMissingRecords(
+          { suppliers, materials, instruments, experiments, experimentDesigns, orders, inventory },
+          serverSnapshot,
+          new Set(defaultState.experiments.map((e) => e.id))
+        );
+        localStorage.setItem(BACKFILL_KEY, "1");
+        if (backfill.pushed > 0) {
+          console.log(`[API Sync] Restored ${backfill.pushed} local record(s) to the server:`, backfill.detail.join(", "));
+        }
+        if (backfill.failures.length > 0) {
+          console.warn("[API Sync] Some local records could not be uploaded:", backfill.failures);
+        }
+      }
 
       // Migration: add images to instruments that are missing them (one-time)
       const MIGRATION_KEY = "labify-instruments-image-migration-v2";
@@ -426,8 +345,35 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     await load();
   }, []);
 
+  const pushLocalData = useCallback(async () => {
+    const [suppliers, materials, instruments, experiments, experimentDesigns, orders, inventory] = await Promise.all([
+      db.getAllSuppliers(),
+      db.getAllMaterials(),
+      db.getAllInstruments(),
+      db.getAllExperiments(),
+      db.getAllExperimentDesigns(),
+      db.getAllOrders(),
+      db.getAllInventory(),
+    ]);
+    const serverSnapshot = await pullFromServer();
+    if (!serverSnapshot) return { pushed: 0, message: "API server is not reachable" };
+    const res = await pushMissingRecords(
+      { suppliers, materials, instruments, experiments, experimentDesigns, orders, inventory },
+      serverSnapshot,
+      new Set(defaultState.experiments.map((e) => e.id))
+    );
+    if (res.failures.length > 0) console.warn("[API Sync] Upload failures:", res.failures);
+    const suffix = res.failures.length > 0 ? ` — ${res.failures.length} failed (${res.failures[0]})` : "";
+    return {
+      pushed: res.pushed,
+      message: res.pushed > 0
+        ? `Uploaded ${res.pushed} record(s) to the server${suffix}`
+        : `Nothing to upload — the server already has everything from this browser${suffix}`,
+    };
+  }, [pullFromServer]);
+
   return (
-    <StoreContext.Provider value={{ state, dispatch, refresh, syncStatus, pullNow }}>
+    <StoreContext.Provider value={{ state, dispatch, refresh, syncStatus, pullNow, pushLocalData }}>
       {children}
     </StoreContext.Provider>
   );

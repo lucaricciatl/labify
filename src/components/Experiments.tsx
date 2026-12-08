@@ -1,14 +1,24 @@
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect, useCallback } from "react";
 import { Pencil, Trash2, Plus, ChevronDown, ChevronUp, FileSpreadsheet, FileText, ExternalLink, Link2, Search, ShoppingCart, Copy, X, Eye, FileDown, AlertTriangle } from "lucide-react";
 import { useStore, useExperimentActions, generateExperimentId, useOrderActions } from "../store";
 import type { Experiment, ExperimentMaterial, ExperimentInstrument, DocumentLink, ExperimentStep } from "../types";
 import { generateId } from "../utils";
 import Modal from "./Modal";
 import { downloadExcel, downloadExperimentPDF } from "../export";
-import { AttachmentList, AttachmentUploader, useAttachmentHelpers } from "./Attachments";
+import { AttachmentList, AttachmentUploader, useAttachmentHelpers, attachmentLinkHandlers } from "./Attachments";
 
 function empty(): Experiment {
   return { id: "", name: "", designId: "", materials: [], instruments: [], steps: [], startingDate: "", endingDate: "", conclusion: "", docLinks: [], attachments: [] };
+}
+
+// Cheap change detector: photos and attachments are base64 strings, so keep
+// only a short prefix/suffix of long strings instead of copying megabytes.
+function experimentFingerprint(e: Experiment): string {
+  return JSON.stringify(e, (_key, value) =>
+    typeof value === "string" && value.length > 256
+      ? `${value.length}:${value.slice(0, 64)}:${value.slice(-32)}`
+      : value
+  );
 }
 
 function incrementLastNumber(name: string): string {
@@ -45,15 +55,11 @@ function incrementLastNumberInId(id: string, existingIds: string[]): string {
   return nextId;
 }
 
-function calculateCost(exp: Experiment, materials: { code: string; price: number }[], instruments: { code: string; price: number }[]): number {
+function calculateCost(exp: Experiment, materials: { code: string; price: number }[]): number {
   let cost = 0;
   for (const em of exp.materials) {
     const mat = materials.find((m) => m.code === em.materialCode);
     cost += (mat?.price ?? 0) * em.quantityNeeded;
-  }
-  for (const ei of exp.instruments) {
-    const inst = instruments.find((i) => i.code === ei.instrumentCode);
-    cost += (inst?.price ?? 0) * ei.quantityNeeded;
   }
   return cost;
 }
@@ -71,6 +77,80 @@ export default function Experiments() {
   const [previewExp, setPreviewExp] = useState<Experiment | null>(null);
   const [printTarget, setPrintTarget] = useState<Experiment | null>(null);
   const printRef = useRef<HTMLDivElement>(null);
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">("idle");
+  const [isNewExp, setIsNewExp] = useState(false);
+  const stepImageRef = useRef<HTMLInputElement>(null);
+  const [activeStepImage, setActiveStepImage] = useState<number | null>(null);
+  const [editingStepIdx, setEditingStepIdx] = useState<number | null>(null);
+
+  // ─── Autosave ──────────────────────────────────────────────────
+  // Same contract as the design editor: the draft is written shortly after
+  // edits stop and flushed on close/unmount/page leave, so no Save click.
+  const editingRef = useRef<Experiment | null>(null);
+  const modalRef = useRef(false);
+  const expIdsRef = useRef<Set<string>>(new Set());
+  const lastSavedRef = useRef<string>("");
+  useEffect(() => { editingRef.current = editing; }, [editing]);
+  useEffect(() => { modalRef.current = modal; }, [modal]);
+  useEffect(() => {
+    expIdsRef.current = new Set(state.experiments.map((x) => x.id));
+  }, [state.experiments]);
+
+  const persistExperiment = useCallback(async () => {
+    const current = editingRef.current;
+    if (!current || !modalRef.current || !current.id.trim()) return false;
+    if (!current.name.trim()) return false;
+    const fp = experimentFingerprint(current);
+    if (fp === lastSavedRef.current) return false;
+    lastSavedRef.current = fp;
+    setSaveState("saving");
+    try {
+      if (expIdsRef.current.has(current.id)) {
+        await actions.update(current);
+      } else {
+        await actions.add(current);
+        expIdsRef.current.add(current.id);
+      }
+      setSaveState("saved");
+      return true;
+    } catch (err) {
+      lastSavedRef.current = "";
+      setSaveState("idle");
+      console.warn("[Experiments] autosave failed:", err);
+      return false;
+    }
+  }, [actions]);
+
+  const persistRef = useRef(persistExperiment);
+  useEffect(() => { persistRef.current = persistExperiment; }, [persistExperiment]);
+
+  useEffect(() => {
+    if (!modal || !editing) return;
+    const t = setTimeout(() => { void persistRef.current(); }, 800);
+    return () => clearTimeout(t);
+  }, [editing, modal]);
+
+  // Leaving the Experiments tab unmounts the editor: flush the draft first.
+  useEffect(() => () => { void persistRef.current(); }, []);
+
+  // Closing the tab or hiding the page: last chance to flush.
+  useEffect(() => {
+    const flush = () => { void persistRef.current(); };
+    const onVisibility = () => { if (document.visibilityState === "hidden") flush(); };
+    window.addEventListener("beforeunload", flush);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("beforeunload", flush);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, []);
+
+  const closeModal = useCallback(async () => {
+    await persistRef.current();
+    setModal(false);
+    setEditing(null);
+    setEditingStepIdx(null);
+  }, []);
 
   const {
     fileRef: docRef,
@@ -80,20 +160,21 @@ export default function Experiments() {
     setEditing((prev) => (prev ? { ...prev, attachments: items } : prev));
   });
 
-  const stepImageRef = useRef<HTMLInputElement>(null);
-  const [activeStepImage, setActiveStepImage] = useState<number | null>(null);
-  const [editingStepIdx, setEditingStepIdx] = useState<number | null>(null);
-
   const openAdd = () => {
     const nextId = generateExperimentId(state.experiments);
     setEditingStepIdx(null);
+    lastSavedRef.current = "";
+    setSaveState("idle");
+    setIsNewExp(true);
     setEditing({ ...empty(), id: nextId });
     setModal(true);
   };
 
   const openEdit = (e: Experiment) => {
     setEditingStepIdx(null);
-    setEditing({
+    setIsNewExp(false);
+    setSaveState("idle");
+    const next: Experiment = {
       ...e,
       docLinks: e.docLinks ? [...e.docLinks] : [],
       attachments: e.attachments ? [...e.attachments] : [],
@@ -110,7 +191,9 @@ export default function Experiments() {
             ? [s.image]
             : [],
       })),
-    });
+    };
+    lastSavedRef.current = experimentFingerprint(next);
+    setEditing(next);
     setModal(true);
   };
 
@@ -135,17 +218,6 @@ export default function Experiments() {
       attachments: e.attachments ? e.attachments.map((att) => ({ ...att, id: generateId() })) : [],
     };
     await actions.add(clone);
-  };
-
-  const save = async () => {
-    if (!editing) return;
-    const e = { ...editing };
-    if (!e.id.trim()) e.id = generateExperimentId(state.experiments);
-    if (!e.name.trim()) return;
-    const exists = state.experiments.find((x) => x.id === e.id);
-    if (exists) await actions.update(e);
-    else await actions.add(e);
-    setModal(false);
   };
 
   const del = async (id: string) => {
@@ -311,6 +383,20 @@ export default function Experiments() {
   };
 
   const exportAll = () => {
+    const stepRows = state.experiments.flatMap((e) =>
+      (e.steps ?? []).map((s, idx) => ({
+        "Experiment ID": e.id,
+        "Experiment Name": e.name,
+        "Step #": idx + 1,
+        Step: s.title || "Untitled step",
+        Description: s.description || "",
+        "Safety Notes": s.safetyNotes || "",
+        "Expected Result": s.expectedResult || "",
+        "Actual Result": s.actualResult || "",
+        "Deviation / Notes": s.deviationNotes || "",
+        Status: s.completed ? "Completed" : "Pending",
+      }))
+    );
     downloadExcel(
       "experiments.xlsx",
       "Experiments",
@@ -323,8 +409,9 @@ export default function Experiments() {
         Instruments: e.instruments.length,
         "Doc Links": e.docLinks?.map((d) => d.label).join(", ") || "",
         Attachments: e.attachments?.length ?? 0,
-        "Est. Cost": calculateCost(e, state.materials, state.instruments),
-      }))
+        "Est. Cost": calculateCost(e, state.materials),
+      })),
+      [{ name: "Steps & Notes", rows: stepRows }]
     );
   };
 
@@ -394,7 +481,7 @@ export default function Experiments() {
           <tbody>
             {filtered.map((exp) => {
               const isOpen = expanded.has(exp.id);
-              const cost = calculateCost(exp, state.materials, state.instruments);
+              const cost = calculateCost(exp, state.materials);
               return (
                 <React.Fragment key={exp.id}>
                   <tr className="exp-row">
@@ -542,6 +629,9 @@ export default function Experiments() {
                                     </div>
                                     <div className="step-preview-body">
                                       <p className="step-desc">{step.description}</p>
+                                      {step.safetyNotes && (
+                                        <div className="step-safety"><AlertTriangle size={12} /> {step.safetyNotes}</div>
+                                      )}
                                       {step.expectedResult && (
                                         <div className="step-expected"><strong>Expected:</strong> {step.expectedResult}</div>
                                       )}
@@ -599,7 +689,7 @@ export default function Experiments() {
                               <strong>Attached Files</strong>
                               <div className="exp-docs">
                                 {exp.attachments.map((att) => (
-                                  <a key={att.id} href={att.data || "#"} download={att.name}>
+                                  <a key={att.id} {...attachmentLinkHandlers(att)}>
                                     <FileText size={13} /> {att.name}
                                   </a>
                                 ))}
@@ -620,9 +710,9 @@ export default function Experiments() {
         </table>
       </div>
 
-      <Modal open={modal} onClose={() => setModal(false)} title={state.experiments.find((x) => x.id === editing?.id) ? "Edit Experiment" : "New Experiment"}>
+      <Modal open={modal} onClose={() => { void closeModal(); }} title={isNewExp ? "New Experiment" : "Edit Experiment"}>
         <div className="form">
-          <div className="field"><label>Experiment ID</label><input value={editing?.id || ""} readOnly placeholder="Auto-generated" className="mono-input" /></div>
+          <div className="field"><label>Experiment ID (auto)</label><input value={editing?.id || ""} readOnly placeholder="Auto-generated" className="mono-input" title="Auto-generated ID — cannot be changed. Edit the Name below." /></div>
           <div className="field"><label>Name</label><input value={editing?.name || ""} onChange={(e) => setEditing((p) => ({ ...(p || empty()), name: e.target.value }))} /></div>
           <div className="field">
             <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
@@ -740,6 +830,9 @@ export default function Experiments() {
                       {step.actualResult && (
                         <div style={{ fontSize: 11, color: "#546E7A", marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{step.actualResult}</div>
                       )}
+                      {step.deviationNotes && (
+                        <div style={{ fontSize: 11, color: "#C62828", marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>⚠ {step.deviationNotes}</div>
+                      )}
                     </div>
                     <button
                       className="icon-btn danger"
@@ -839,7 +932,17 @@ export default function Experiments() {
             </div>
           </div>
           <div className="field"><label>File Attachments</label><AttachmentList items={editing?.attachments} editable onRemove={removeDocFile} /><AttachmentUploader fileRef={docRef} onChange={addDocFile} /></div>
-          <div className="form-actions"><button className="btn-primary" onClick={save}>Save</button></div>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", minHeight: 22, fontSize: 12, color: "#78909C" }}>
+            <span>
+              {!editing?.name.trim()
+                ? "Enter a name to save this experiment automatically."
+                : saveState === "saving"
+                  ? "Saving…"
+                  : saveState === "saved"
+                    ? "✓ Saved automatically"
+                    : "Changes are saved automatically."}
+            </span>
+          </div>
         </div>
       </Modal>
       <input ref={stepImageRef} type="file" accept="image/*" multiple style={{ display: "none" }} onChange={(e) => {

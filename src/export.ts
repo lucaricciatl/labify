@@ -126,7 +126,12 @@ function setFreeze(ws: XLSX.WorkSheet, row: number, col: number) {
 
 // ─── Public exports ────────────────────────────────────────────────
 
-export function downloadExcel(filename: string, sheetName: string, rows: Record<string, string | number | boolean>[]) {
+export function downloadExcel(
+  filename: string,
+  sheetName: string,
+  rows: Record<string, string | number | boolean>[],
+  extraSheets: { name: string; rows: Record<string, string | number | boolean>[] }[] = []
+) {
   const ws = XLSX.utils.json_to_sheet(rows);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, sheetName);
@@ -146,6 +151,22 @@ export function downloadExcel(filename: string, sheetName: string, rows: Record<
       ws,
       Object.keys(rows[0] ?? {}).map((k) => ({ wch: Math.max(k.length + 3, 14) }))
     );
+  }
+
+  for (const extra of extraSheets) {
+    const extraRows = extra.rows.length ? extra.rows : [{ Info: "No rows recorded" }];
+    const ews = XLSX.utils.json_to_sheet(extraRows);
+    const rng = ews["!ref"];
+    if (rng) {
+      const decoded = XLSX.utils.decode_range(rng);
+      applyHeaderStyle(ews, XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: 0, c: decoded.e.c } }));
+      if (decoded.e.r > 0) {
+        applyCellBorders(ews, XLSX.utils.encode_range({ s: { r: 1, c: 0 }, e: { r: decoded.e.r, c: decoded.e.c } }));
+        applyZebraStriping(ews, XLSX.utils.encode_range({ s: { r: 1, c: 0 }, e: { r: decoded.e.r, c: decoded.e.c } }));
+      }
+      setColWidths(ews, Object.keys(extraRows[0] ?? {}).map((k) => ({ wch: Math.max(k.length + 3, 18) })));
+    }
+    XLSX.utils.book_append_sheet(wb, ews, extra.name);
   }
 
   XLSX.writeFile(wb, filename);
@@ -172,10 +193,6 @@ export function downloadExperimentExcel(
   for (const em of exp.materials) {
     const mat = allMaterials.find((m) => m.code === em.materialCode);
     totalCost += (mat?.price ?? 0) * em.quantityNeeded;
-  }
-  for (const ei of exp.instruments) {
-    const inst = allInstruments.find((i) => i.code === ei.instrumentCode);
-    totalCost += (inst?.price ?? 0) * ei.quantityNeeded;
   }
 
   const overview = [
@@ -438,7 +455,6 @@ export function downloadExperimentExcel(
   // ── Sheet 4: Cost Summary ──────────────────────────────────────
   const costRows = [
     { Category: "Materials", Subtotal: matCost },
-    { Category: "Instruments", Subtotal: instCost },
     { Category: "TOTAL", Subtotal: totalCost },
   ];
   const ws4 = XLSX.utils.json_to_sheet(costRows);

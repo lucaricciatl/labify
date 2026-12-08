@@ -18,6 +18,7 @@ async function request<T = unknown>(
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
+      console.warn(`[API] ${method} ${path} failed: ${err.error ?? `HTTP ${res.status}`}`);
       return { ok: false, error: err.error ?? `HTTP ${res.status}` };
     }
     const data = (res.status === 204 ? undefined : await res.json()) as T;

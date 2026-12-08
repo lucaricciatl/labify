@@ -11,6 +11,7 @@ export default defineConfig({
     host,
     port,
     strictPort: true,
+    allowedHosts: ['labify.atledtechnology.com'],
     cors: true,
     hmr: {
       port,

@@ -1,4 +1,4 @@
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect, useCallback } from "react";
 import {
   Pencil,
   Trash2,
@@ -23,7 +23,7 @@ import type { ExperimentDesign, DesignStep, Attachment } from "../types";
 import { generateId } from "../utils";
 import Modal from "./Modal";
 import { downloadExperimentDesignWord, downloadExperimentDesignPDF, downloadDesignBOM } from "../export";
-import { useAttachmentHelpers, AttachmentList, AttachmentUploader } from "./Attachments";
+import { useAttachmentHelpers, AttachmentList, AttachmentUploader, attachmentLinkHandlers } from "./Attachments";
 
 function emptyStep(order: number): DesignStep {
   return {
@@ -73,6 +73,23 @@ function deriveDesignInstruments(steps: DesignStep[]): string[] {
   return Array.from(set);
 }
 
+// Single source of truth for what gets written, used by both Save and autosave.
+function normalizeDesign(d: ExperimentDesign): ExperimentDesign {
+  return {
+    ...d,
+    updatedAt: new Date().toISOString().slice(0, 10),
+    steps: d.steps.map((s, i) => ({ ...s, order: i })),
+    materials: deriveDesignMaterials(d.steps),
+    instruments: deriveDesignInstruments(d.steps),
+  };
+}
+
+function designFingerprint(d: ExperimentDesign): string {
+  // updatedAt is a date and would change at most daily; excluding it keeps the
+  // comparison stable so autosave does not rewrite unchanged drafts.
+  return JSON.stringify({ ...normalizeDesign(d), updatedAt: "" });
+}
+
 function generateDesignId(designs: ExperimentDesign[]): string {
   const now = new Date();
   const dd = String(now.getDate()).padStart(2, "0");
@@ -104,6 +121,81 @@ export default function ExperimentDesigns() {
   const [activeTab, setActiveTab] = useState<"overview" | "steps">("overview");
   const [activeImageStep, setActiveImageStep] = useState<{ idx: number; type: "planned" | "actual" } | null>(null);
   const [editingStepIdx, setEditingStepIdx] = useState<number | null>(null);
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">("idle");
+  const [isNewDesign, setIsNewDesign] = useState(false);
+  const [renameId, setRenameId] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+  const renameCancelledRef = useRef(false);
+
+  // ─── Autosave ──────────────────────────────────────────────────
+  // Writes the draft shortly after edits stop, when the modal is closed, when
+  // another tab is opened and when the page is left, so no Save click is needed.
+  const editingRef = useRef<ExperimentDesign | null>(null);
+  const modalRef = useRef(false);
+  const designIdsRef = useRef<Set<string>>(new Set());
+  const lastSavedRef = useRef<string>("");
+  useEffect(() => { editingRef.current = editing; }, [editing]);
+  useEffect(() => { modalRef.current = modal; }, [modal]);
+  useEffect(() => {
+    designIdsRef.current = new Set(state.experimentDesigns.map((d) => d.id));
+  }, [state.experimentDesigns]);
+
+  const persistDesign = useCallback(async () => {
+    const current = editingRef.current;
+    if (!current || !modalRef.current) return false;
+    if (!current.name.trim()) return false;
+    const d = normalizeDesign(current);
+    const fp = designFingerprint(d);
+    if (fp === lastSavedRef.current) return false;
+    lastSavedRef.current = fp;
+    setSaveState("saving");
+    try {
+      if (designIdsRef.current.has(d.id)) {
+        await actions.update(d);
+      } else {
+        await actions.add(d);
+        designIdsRef.current.add(d.id);
+      }
+      setSaveState("saved");
+      return true;
+    } catch (err) {
+      lastSavedRef.current = "";
+      setSaveState("idle");
+      console.warn("[ExperimentDesigns] autosave failed:", err);
+      return false;
+    }
+  }, [actions]);
+
+  const persistRef = useRef(persistDesign);
+  useEffect(() => { persistRef.current = persistDesign; }, [persistDesign]);
+
+  useEffect(() => {
+    if (!modal || !editing) return;
+    const t = setTimeout(() => { void persistRef.current(); }, 800);
+    return () => clearTimeout(t);
+  }, [editing, modal]);
+
+  // Leaving the Designs tab unmounts the editor: flush the draft first.
+  useEffect(() => () => { void persistRef.current(); }, []);
+
+  // Closing the tab or hiding the page: last chance to flush.
+  useEffect(() => {
+    const flush = () => { void persistRef.current(); };
+    const onVisibility = () => { if (document.visibilityState === "hidden") flush(); };
+    window.addEventListener("beforeunload", flush);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("beforeunload", flush);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, []);
+
+  const closeModal = useCallback(async () => {
+    await persistRef.current();
+    setModal(false);
+    setEditing(null);
+    setEditingStepIdx(null);
+  }, []);
   const { fileRef: attachFileRef, addFile, removeFile } = useAttachmentHelpers(
     editing?.attachments || [],
     (items: Attachment[]) => setEditing((p) => p ? { ...p, attachments: items } : p)
@@ -134,6 +226,9 @@ export default function ExperimentDesigns() {
     setActiveTab("overview");
     try {
       const nextId = generateDesignId(state.experimentDesigns);
+      lastSavedRef.current = "";
+      setSaveState("idle");
+      setIsNewDesign(true);
       setEditing({ ...emptyDesign(), id: nextId });
       setModal(true);
     } catch (err) {
@@ -145,6 +240,9 @@ export default function ExperimentDesigns() {
   const openEdit = (d: ExperimentDesign) => {
     setEditingStepIdx(null);
     setActiveTab("overview");
+    setSaveState("idle");
+    setIsNewDesign(false);
+    lastSavedRef.current = designFingerprint(d);
     setEditing({
       ...d,
       materials: [...d.materials],
@@ -164,28 +262,23 @@ export default function ExperimentDesigns() {
     setPreviewModal(true);
   };
 
-  const save = async () => {
-    if (!editing) return;
-    const d = {
-      ...editing,
-      updatedAt: new Date().toISOString().slice(0, 10),
-      steps: editing.steps.map((s, i) => ({ ...s, order: i })),
-      materials: deriveDesignMaterials(editing.steps),
-      instruments: deriveDesignInstruments(editing.steps),
-    };
-    if (!d.name.trim()) {
-      alert("Please enter a name for the design.");
+  const startRename = (d: ExperimentDesign) => {
+    renameCancelledRef.current = false;
+    setRenameId(d.id);
+    setRenameValue(d.name);
+  };
+
+  const commitRename = async (id: string, raw: string) => {
+    if (renameCancelledRef.current) {
+      renameCancelledRef.current = false;
+      setRenameId(null);
       return;
     }
-    try {
-      const exists = state.experimentDesigns.find((x) => x.id === d.id);
-      if (exists) await actions.update(d);
-      else await actions.add(d);
-      setModal(false);
-    } catch (err) {
-      console.error("[ExperimentDesigns] save failed:", err);
-      alert("Failed to save design. See console for details.");
-    }
+    setRenameId(null);
+    const d = state.experimentDesigns.find((x) => x.id === id);
+    const name = raw.trim();
+    if (!d || !name || name === d.name) return;
+    await actions.update({ ...d, name, updatedAt: new Date().toISOString().slice(0, 10) });
   };
 
   const del = async (id: string) => {
@@ -361,7 +454,36 @@ export default function ExperimentDesigns() {
                       </button>
                     </td>
                     <td><span className="mono-id">{d.id}</span></td>
-                    <td>{d.name}</td>
+                    <td>
+                      {renameId === d.id ? (
+                        <input
+                          autoFocus
+                          value={renameValue}
+                          onChange={(e) => setRenameValue(e.target.value)}
+                          onBlur={() => { void commitRename(d.id, renameValue); }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              e.currentTarget.blur();
+                            } else if (e.key === "Escape") {
+                              renameCancelledRef.current = true;
+                              e.currentTarget.blur();
+                            }
+                          }}
+                          style={{ width: "100%", minWidth: 180, padding: "4px 6px", fontSize: "inherit" }}
+                        />
+                      ) : (
+                        <span
+                          title="Click to rename"
+                          style={{ cursor: "text", borderBottom: "1px dashed transparent" }}
+                          onMouseEnter={(e) => { e.currentTarget.style.borderBottomColor = "#B0BEC5"; }}
+                          onMouseLeave={(e) => { e.currentTarget.style.borderBottomColor = "transparent"; }}
+                          onClick={() => startRename(d)}
+                        >
+                          {d.name || <em style={{ color: "#90A4AE" }}>Untitled</em>}
+                        </span>
+                      )}
+                    </td>
                     <td>{d.steps.length} step(s)</td>
                     <td>{d.updatedAt || d.createdAt}</td>
                     <td className="actions">
@@ -431,7 +553,7 @@ export default function ExperimentDesigns() {
                               <strong style={{ color: "#0D9488", fontSize: 12, textTransform: "uppercase", letterSpacing: "0.8px" }}>Attached Files</strong>
                               <div className="exp-docs" style={{ marginTop: 8 }}>
                                 {d.attachments.map((att) => (
-                                  <a key={att.id} href={att.data || "#"} download={att.name}>
+                                  <a key={att.id} {...attachmentLinkHandlers(att)}>
                                     <FileText size={13} /> {att.name}
                                   </a>
                                 ))}
@@ -452,7 +574,7 @@ export default function ExperimentDesigns() {
         </table>
       </div>
 
-      <Modal open={modal} onClose={() => setModal(false)} title={state.experimentDesigns.find((x) => x.id === editing?.id) ? "Edit Design" : "New Experiment Design"}>
+      <Modal open={modal} onClose={() => { void closeModal(); }} title={isNewDesign ? "New Experiment Design" : "Edit Design"}>
         <div className="form">
           {/* Tabs */}
           <div style={{ display: "flex", gap: 4, marginBottom: 16, borderBottom: "2px solid #E0E0E0", paddingBottom: 8 }}>
@@ -476,7 +598,7 @@ export default function ExperimentDesigns() {
 
           {activeTab === "overview" && (
             <>
-              <div className="field"><label>Design ID</label><input value={editing?.id || ""} readOnly className="mono-input" /></div>
+              <div className="field"><label>Design ID (auto)</label><input value={editing?.id || ""} readOnly className="mono-input" title="Auto-generated ID — cannot be changed. Edit the Name below." /></div>
               <div className="field"><label>Name</label><input value={editing?.name || ""} onChange={(e) => setEditing((p) => p ? { ...p, name: e.target.value } : p)} placeholder="e.g. Ti3C2Tx MXene Device Fabrication Protocol" /></div>
               <div className="field"><label>Objective</label><textarea value={editing?.objective || ""} onChange={(e) => setEditing((p) => p ? { ...p, objective: e.target.value } : p)} rows={2} placeholder="What is the goal of this experiment?" /></div>
               <div className="field"><label>Hypothesis</label><textarea value={editing?.hypothesis || ""} onChange={(e) => setEditing((p) => p ? { ...p, hypothesis: e.target.value } : p)} rows={2} placeholder="What do you expect to observe?" /></div>
@@ -691,8 +813,16 @@ export default function ExperimentDesigns() {
             </div>
           )}
 
-          <div className="form-actions">
-            <button className="btn-primary" onClick={save}>Save</button>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", minHeight: 22, fontSize: 12, color: "#78909C" }}>
+            <span>
+              {!editing?.name.trim()
+                ? "Enter a name to save this design automatically."
+                : saveState === "saving"
+                  ? "Saving…"
+                  : saveState === "saved"
+                    ? "✓ Saved automatically"
+                    : "Changes are saved automatically."}
+            </span>
           </div>
         </div>
       </Modal>
@@ -970,7 +1100,7 @@ export default function ExperimentDesigns() {
                   <strong style={{ color: "#0D9488", fontSize: 12, textTransform: "uppercase", letterSpacing: "0.8px" }}>Attached Files</strong>
                   <div className="exp-docs" style={{ marginTop: 8 }}>
                     {previewDesign.attachments.map((att) => (
-                      <a key={att.id} href={att.data || "#"} download={att.name}>
+                      <a key={att.id} {...attachmentLinkHandlers(att)}>
                         <FileText size={13} /> {att.name}
                       </a>
                     ))}

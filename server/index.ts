@@ -181,6 +181,30 @@ app.get("/api/auth/me", authMiddleware, (req: AuthRequest, res) => {
 });
 
 // ─── Generic CRUD factory ────────────────────────────────────────
+// The browser client speaks camelCase (startingDate, designId, …) while the
+// tables are snake_case. Accept both spellings so UI writes actually persist.
+function camelKey(col: string): string {
+  return col.replace(/_([a-z])/g, (_m, c: string) => c.toUpperCase());
+}
+
+function hasValue(body: Record<string, unknown>, col: string, jsonCols: string[]): boolean {
+  if (jsonCols.includes(col)) {
+    const base = col.replace("_json", "");
+    return base in body || col in body;
+  }
+  return col in body || camelKey(col) in body;
+}
+
+function readValue(body: Record<string, unknown>, col: string, jsonCols: string[]): unknown {
+  if (jsonCols.includes(col)) {
+    const base = col.replace("_json", "");
+    return json(body[base] ?? body[col] ?? []);
+  }
+  const raw = col in body ? body[col] : body[camelKey(col)];
+  if (col === "consumable") return raw ? 1 : 0;
+  return raw === undefined ? null : raw;
+}
+
 function crudRoutes(
   name: string,
   table: string,
@@ -190,7 +214,6 @@ function crudRoutes(
 ) {
   const colList = columns.join(", ");
   const placeholders = columns.map(() => "?").join(", ");
-  const updates = columns.map((c) => `${c} = ?`).join(", ");
 
   app.get(`/api/${name}`, (_req, res) => {
     const rows = db.prepare(`SELECT * FROM ${table}`).all() as Record<string, unknown>[];
@@ -229,28 +252,36 @@ function crudRoutes(
 
   app.post(`/api/${name}`, (req, res) => {
     try {
-      const vals = columns.map((c) => {
-        if (jsonCols.includes(c)) return json(req.body[c.replace("_json", "")]);
-        if (c === "consumable") return req.body[c] ? 1 : 0;
-        return req.body[c] ?? null;
-      });
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      // Designs are the only table whose primary key is nullable; a missing id
+      // used to be stored as NULL and break every client that reads it.
+      if (name === "experiment_designs" && !body[pk]) {
+        body[pk] = `DES-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+      }
+      const vals = columns.map((c) => readValue(body, c, jsonCols));
       db.prepare(`INSERT INTO ${table} (${colList}) VALUES (${placeholders})`).run(vals);
-      res.status(201).json({ [pk]: req.body[pk] });
+      const createdId = body[pk] ?? body[camelKey(pk)];
+      if (typeof createdId === "string" && createdId) {
+        db.prepare("DELETE FROM deletions WHERE entity = ? AND id = ?").run(name, createdId);
+      }
+      res.status(201).json({ [pk]: createdId });
     } catch (err) {
+      console.warn(`[API] ${name} create failed:`, (err as Error).message);
       res.status(400).json({ error: (err as Error).message });
     }
   });
 
   app.patch(`/api/${name}/:${pk}`, (req, res) => {
     try {
-      const vals = columns.map((c) => {
-        if (jsonCols.includes(c)) return json(req.body[c.replace("_json", "")]);
-        if (c === "consumable") return req.body[c] ? 1 : 0;
-        return req.body[c] ?? null;
-      });
-      db.prepare(`UPDATE ${table} SET ${updates} WHERE ${pk} = ?`).run([...vals, req.params[pk]]);
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const present = columns.filter((c) => hasValue(body, c, jsonCols));
+      if (present.length === 0) return res.status(400).json({ error: "No fields to update" });
+      const setClause = present.map((c) => `${c} = ?`).join(", ");
+      const vals = present.map((c) => readValue(body, c, jsonCols));
+      db.prepare(`UPDATE ${table} SET ${setClause} WHERE ${pk} = ?`).run([...vals, req.params[pk]]);
       res.json({ updated: req.params[pk] });
     } catch (err) {
+      console.warn(`[API] ${name} update failed:`, (err as Error).message);
       res.status(400).json({ error: (err as Error).message });
     }
   });
@@ -258,6 +289,9 @@ function crudRoutes(
   app.delete(`/api/${name}/:${pk}`, (req, res) => {
     const result = db.prepare(`DELETE FROM ${table} WHERE ${pk} = ?`).run(req.params[pk]);
     if (result.changes === 0) return res.status(404).json({ error: "Not found" });
+    // Remember the deletion so an offline browser holding an old copy does not
+    // push the record back on its next sync.
+    db.prepare("INSERT OR REPLACE INTO deletions (entity, id) VALUES (?, ?)").run(name, req.params[pk]);
     res.json({ deleted: req.params[pk] });
   });
 }
@@ -295,6 +329,7 @@ app.get("/api/backup", (_req, res) => {
     })),
     orders: db.prepare("SELECT * FROM orders").all(),
     inventory: db.prepare("SELECT * FROM inventory").all(),
+    deletions: db.prepare("SELECT entity, id FROM deletions").all(),
     timestamp: Date.now(),
   };
   res.json(backup);
@@ -331,6 +366,16 @@ app.post("/api/restore", (req, res) => {
       for (const inv of data.inventory || []) insertInventory.run(inv.id, inv.material_code ?? inv.materialCode, inv.supplier_id ?? inv.supplierId, inv.quantity, inv.unit_price ?? inv.unitPrice, inv.batch, inv.received_date ?? inv.receivedDate);
     });
     restore();
+    // Restored rows are alive again: drop their tombstones.
+    db.exec(`
+      DELETE FROM deletions WHERE entity = 'suppliers' AND id IN (SELECT id FROM suppliers);
+      DELETE FROM deletions WHERE entity = 'materials' AND id IN (SELECT code FROM materials);
+      DELETE FROM deletions WHERE entity = 'instruments' AND id IN (SELECT code FROM instruments);
+      DELETE FROM deletions WHERE entity = 'experiments' AND id IN (SELECT id FROM experiments);
+      DELETE FROM deletions WHERE entity = 'experiment_designs' AND id IN (SELECT id FROM experiment_designs);
+      DELETE FROM deletions WHERE entity = 'orders' AND id IN (SELECT id FROM orders);
+      DELETE FROM deletions WHERE entity = 'inventory' AND id IN (SELECT id FROM inventory);
+    `);
     res.json({ restored: true, timestamp: Date.now() });
   } catch (err) {
     res.status(400).json({ error: (err as Error).message });

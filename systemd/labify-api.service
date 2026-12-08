@@ -1,0 +1,20 @@
+[Unit]
+Description=Labify REST API (Express + SQLite)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/root/labify
+EnvironmentFile=/root/labify/.env
+ExecStart=/root/labify/node_modules/.bin/tsx server/index.ts
+Environment=LISTEN=0.0.0.0
+Environment=PORT=3000
+Environment=API_PORT=3000
+Restart=on-failure
+RestartSec=3
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

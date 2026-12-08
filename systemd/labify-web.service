@@ -1,0 +1,16 @@
+[Unit]
+Description=Labify Frontend (Vite dev server)
+After=network-online.target labify-api.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/root/labify
+ExecStart=/root/labify/node_modules/.bin/vite --host 0.0.0.0 --port 5173 --strictPort
+Restart=on-failure
+RestartSec=3
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

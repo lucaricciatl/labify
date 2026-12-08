@@ -1,5 +1,6 @@
 import Database from "better-sqlite3";
 import path from "path";
+import { defaultExperiments } from "../shared/default-experiments.js";
 
 const dbPath = process.env.DATABASE_PATH || path.join(process.cwd(), "data", "labify.db");
 export const db = new Database(dbPath);
@@ -102,6 +103,16 @@ const init = db.transaction(() => {
     INSERT OR IGNORE INTO meta (key, value) VALUES ('version', '0');
   `);
 
+  // ─── Tombstones so deleted rows are not re-uploaded by stale browsers ──
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS deletions (
+      entity TEXT NOT NULL,
+      id TEXT NOT NULL,
+      deleted_at TEXT DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (entity, id)
+    );
+  `);
+
   // ─── Create triggers to bump version on every write ─
   const tables = ['suppliers', 'materials', 'instruments', 'experiments', 'orders', 'inventory', 'experiment_designs'];
   for (const table of tables) {
@@ -153,6 +164,48 @@ const init = db.transaction(() => {
 
   // ─── Migration: add attachments_json to experiment_designs ──
   try { db.exec(`ALTER TABLE experiment_designs ADD COLUMN attachments_json TEXT DEFAULT '[]'`); } catch {}
+
+  // ─── Migration: designs must always have an id ─────────────────
+  // Rows restored without an id used to break the client's IndexedDB write
+  // (keyPath "id"), which aborted the whole sync, experiments included.
+  const orphanDesigns = db.prepare("SELECT rowid FROM experiment_designs WHERE id IS NULL OR trim(id) = ''").all() as { rowid: number }[];
+  if (orphanDesigns.length > 0) {
+    const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+    const fix = db.prepare("UPDATE experiment_designs SET id = ? WHERE rowid = ?");
+    for (const row of orphanDesigns) {
+      fix.run(`DES-LEGACY-${stamp}-${String(row.rowid).padStart(4, "0")}`, row.rowid);
+    }
+    console.log(`[DB] Assigned ids to ${orphanDesigns.length} design(s) that were missing one.`);
+  }
+
+  // ─── Seed the sample experiments once ──────────────────────────
+  // A database that already contained materials/tools never received the
+  // client's first-run demo experiments, so the Experiments tab stayed empty.
+  const sampled = db.prepare("SELECT value FROM meta WHERE key = 'default_experiments_seeded'").get();
+  if (!sampled) {
+    const insert = db.prepare(`
+      INSERT OR IGNORE INTO experiments
+        (id, name, design_id, starting_date, ending_date, materials_json, instruments_json, steps_json, conclusion, doc_links_json, attachments_json)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    for (const e of defaultExperiments) {
+      insert.run(
+        e.id,
+        e.name,
+        e.designId || null,
+        e.startingDate,
+        e.endingDate,
+        JSON.stringify(e.materials ?? []),
+        JSON.stringify(e.instruments ?? []),
+        JSON.stringify(e.steps ?? []),
+        null,
+        JSON.stringify(e.docLinks ?? []),
+        "[]"
+      );
+    }
+    db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('default_experiments_seeded', '1')").run();
+    console.log(`[DB] Seeded ${defaultExperiments.length} sample experiments.`);
+  }
 });
 init();
 

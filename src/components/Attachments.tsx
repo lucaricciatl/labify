@@ -3,6 +3,51 @@ import { FilePlus, Trash2, FileText } from "lucide-react";
 import type { Attachment } from "../types";
 import { generateId } from "../utils";
 
+// ─── Document preview ───────────────────────────────────────────
+// Attachments are stored as base64 `data:` URLs. Browsers only render
+// certain types natively (PDF, images, audio/video) — everything else
+// (docx, xlsx, zip, …) must be downloaded. Opening a `data:` URL in a
+// new tab is inconsistent, so we convert renderable types to a Blob URL
+// for the browser's built-in viewer, and force a download otherwise.
+const PREVIEWABLE_RE = /^(application\/pdf|image\/|video\/|audio\/)/;
+
+export function openAttachment(data: string | undefined, name: string) {
+  if (!data) return;
+  const mime = data.split(";")[0].split(":")[1] ?? ""; // e.g. application/pdf
+  if (PREVIEWABLE_RE.test(mime)) {
+    const b64 = data.split(",")[1];
+    if (!b64) return;
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const blob = new Blob([bytes], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const win = window.open(url, "_blank");
+    // Release the object URL once it has been consumed by the viewer.
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    if (win) win.focus();
+  } else {
+    const a = document.createElement("a");
+    a.href = data;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }
+}
+
+export function attachmentLinkHandlers(att: Attachment) {
+  return {
+    href: att.data || "#",
+    onClick: (e: React.MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      openAttachment(att.data, att.name);
+    },
+  };
+}
+
+
 export function useAttachmentHelpers(
   items: Attachment[] | undefined,
   setItems: (items: Attachment[]) => void
@@ -55,12 +100,7 @@ export function AttachmentList({
       {items.map((att) => (
         <div className="file-row" key={att.id}>
           <FileText size={14} />
-          <a
-            href={att.data || "#"}
-            download={att.name}
-            className="link"
-            title={att.name}
-          >
+          <a {...attachmentLinkHandlers(att)} className="link" title={att.name}>
             {att.name} ({formatBytes(att.size)})
           </a>
           {editable && onRemove && (

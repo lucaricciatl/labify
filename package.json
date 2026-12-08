@@ -11,6 +11,7 @@
     "server:dev": "tsx watch server/index.ts",
     "server:start": "tsx server/index.ts",
     "server:build": "tsc -p tsconfig.server.json",
+    "verify:api": "node scripts/api-smoke.mjs",
     "mcp:start": "tsx server/mcp-server.ts"
   },
   "dependencies": {
@@ -54,5 +55,10 @@
     "typescript": "~6.0.2",
     "typescript-eslint": "^8.59.2",
     "vite": "^8.0.12"
+  },
+  "allowScripts": {
+    "better-sqlite3@12.10.0": true,
+    "esbuild@0.28.0": true,
+    "core-js@3.49.0": true
   }
 }
