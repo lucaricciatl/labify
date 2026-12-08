@@ -641,12 +641,9 @@ export default function Experiments() {
                                           <div className="actual-header">📝 Execution &amp; Deviation Record</div>
                                           <div className="actual-body">
                                             {step.actualResult && <p>{step.actualResult}</p>}
-                                            {step.deviationNotes && (
-                                              <div className="step-deviation">
-                                                <span>{step.deviationNotes}</span>
-                                              </div>
-                                            )}
-                                            <div className="handwriting-lines" />
+                                            <div className="handwriting-lines">
+                                              {step.deviationNotes && <div className="handwriting-note">{step.deviationNotes}</div>}
+                                            </div>
                                             {step.actualImage && !(step.actualImages ?? []).includes(step.actualImage) && <img src={step.actualImage} alt="actual" className="actual-image" />}
                                             {(step.actualImages ?? []).map((img, imgIdx) => <img key={imgIdx} src={img} alt={`actual-${imgIdx}`} className="actual-image" style={{ marginTop: 4 }} />)}
                                           </div>
@@ -1097,10 +1094,11 @@ export default function Experiments() {
                     ) : (
                       <div style={{ fontSize: 9, color: "#999", marginBottom: 4 }}>Actual result: —</div>
                     )}
-                    {step.deviationNotes && (
-                      <div style={{ fontSize: 9, marginBottom: 4, color: "#212121" }}><span style={{ fontWeight: 700 }}>Deviation / Notes:</span> {step.deviationNotes}</div>
-                    )}
-                    <div className="handwriting-lines" />
+                    <div className="handwriting-lines" style={{ padding: "6px 8px" }}>
+                      {step.deviationNotes && (
+                        <div style={{ fontSize: 9, color: "#212121", whiteSpace: "pre-wrap", lineHeight: 1.5 }}>{step.deviationNotes}</div>
+                      )}
+                    </div>
                     {step.actualImage && !(step.actualImages ?? []).includes(step.actualImage) && <img src={step.actualImage} alt="actual" style={{ maxWidth: 260, maxHeight: 180, borderRadius: 6, border: "1px solid #E0E0E0", marginTop: 4 }} />}
                     {(step.actualImages ?? []).map((img, imgIdx) => (
                       <img key={imgIdx} src={img} alt={`actual-${imgIdx}`} style={{ maxWidth: 260, maxHeight: 180, borderRadius: 6, border: "1px solid #E0E0E0", marginTop: 4 }} />
@@ -1219,12 +1217,9 @@ export default function Experiments() {
                           <div className="actual-header">📝 Execution &amp; Deviation Record</div>
                           <div className="actual-body">
                             {step.actualResult && <p>{step.actualResult}</p>}
-                            {step.deviationNotes && (
-                              <div className="step-deviation">
-                                <span>{step.deviationNotes}</span>
-                              </div>
-                            )}
-                            <div className="handwriting-lines" />
+                            <div className="handwriting-lines">
+                              {step.deviationNotes && <div className="handwriting-note">{step.deviationNotes}</div>}
+                            </div>
                             {step.actualImage && !(step.actualImages ?? []).includes(step.actualImage) && <img src={step.actualImage} alt="actual" className="actual-image" />}
                             {(step.actualImages ?? []).map((img, imgIdx) => <img key={imgIdx} src={img} alt={`actual-${imgIdx}`} className="actual-image" style={{ marginTop: 4 }} />)}
                           </div>
